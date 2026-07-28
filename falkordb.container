@@ -1,0 +1,18 @@
+# falkordb.container — graph database
+[Unit]
+Description=FalkorDB graph database
+
+[Container]
+Image=docker.io/falkordb/falkordb:latest
+ContainerName=falkordb
+Network=local-ai.network
+PublishPort=127.0.0.1:6379:6379
+PublishPort=127.0.0.1:3000:3000
+
+Volume=%h/local-ai/docker/volumes/falkordb:/data:Z
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

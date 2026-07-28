@@ -1,0 +1,45 @@
+digraph quadlet_deps {
+  rankdir=TB;
+  bgcolor="white";
+  fontname="Helvetica";
+  labelloc="t"; fontsize=16;
+  label=<<b>Quadlet unit start-ordering (systemd --user)</b><br/><font point-size="11">Requires= (hard, solid) + After= (ordering). Boot via WantedBy=default.target + linger.</font>>;
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, color="#5f6368"];
+  edge [fontname="Helvetica", fontsize=9];
+
+  net    [label="local-ai.network\n(netavark, 172.28.0.0/16)", shape=box, style="rounded,filled", fillcolor="#EDE7F6", color="#7E57C2"];
+  ollama [label="ollama.service\n(GPU via CDI)", fillcolor="#FEF7E0", color="#EECA3B"];
+  falkor [label="falkordb.service", fillcolor="#E6F4EA", color="#54A24B"];
+  otel   [label="otel-lgtm.service", fillcolor="#E3F2FD", color="#4C78A8"];
+  webui  [label="open-webui.service", fillcolor="#E8F0FE", color="#4C78A8"];
+  gmcp   [label="graphiti-mcp.service", fillcolor="#E6F4EA", color="#54A24B"];
+  grest  [label="graphiti-rest.service", fillcolor="#E6F4EA", color="#54A24B"];
+  mcpo   [label="mcpo.service", fillcolor="#FCE8E6", color="#E45756"];
+
+  // network is an implicit dependency of every container (Quadlet auto-adds it)
+  net -> ollama [style=dotted, color="#7E57C2", label="auto"];
+  net -> falkor [style=dotted, color="#7E57C2"];
+  net -> otel   [style=dotted, color="#7E57C2"];
+  net -> webui  [style=dotted, color="#7E57C2"];
+  net -> gmcp   [style=dotted, color="#7E57C2"];
+  net -> grest  [style=dotted, color="#7E57C2"];
+  net -> mcpo   [style=dotted, color="#7E57C2"];
+
+  // explicit Requires= + After=
+  ollama -> webui [label="Requires+After", color="#202124"];
+  ollama -> gmcp  [label="Requires+After", color="#202124"];
+  falkor -> gmcp  [label="Requires+After", color="#202124"];
+  ollama -> grest [label="Requires+After", color="#202124"];
+  falkor -> grest [label="Requires+After", color="#202124"];
+  gmcp   -> mcpo  [label="Requires+After", color="#202124"];
+
+  { rank=same; ollama; falkor; otel; }
+  { rank=same; webui; gmcp; grest; }
+
+  legend [shape=none, margin=0, label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="4" bgcolor="#f8f9fa" color="#9aa0a6">
+      <tr><td align="left"><b>solid</b></td><td align="left">Requires= + After= (hard dep, ordered)</td></tr>
+      <tr><td align="left"><b>dotted</b></td><td align="left">network dependency Quadlet adds automatically</td></tr>
+      <tr><td align="left" colspan="2"><font point-size="9">otel-lgtm has no hard deps; clients tolerate it being absent.<br align="left"/>No `systemctl enable` needed — [Install] WantedBy=default.target<br align="left"/>+ loginctl enable-linger brings the graph up on boot.</font></td></tr>
+    </table>>];
+}

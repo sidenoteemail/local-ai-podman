@@ -1,0 +1,34 @@
+# open-webui.container — chat UI
+[Unit]
+Description=Open WebUI
+After=ollama.service
+Requires=ollama.service
+
+[Container]
+Image=ghcr.io/open-webui/open-webui:main
+ContainerName=open-webui
+Network=local-ai.network
+PublishPort=127.0.0.1:3080:8080
+
+Volume=%h/local-ai/docker/volumes/open-webui-data:/app/backend/data:Z
+
+Environment=OLLAMA_BASE_URL=http://ollama:11434
+Environment=ENABLE_OPENAI_API=false
+Environment=SCARF_NO_ANALYTICS=true
+Environment=DO_NOT_TRACK=true
+Environment=ANONYMIZED_TELEMETRY=false
+Environment=ENABLE_RAG_WEB_SEARCH=false
+Environment=ENABLE_OTEL=true
+Environment=ENABLE_OTEL_TRACES=true
+Environment=ENABLE_OTEL_METRICS=true
+Environment=ENABLE_OTEL_LOGS=true
+Environment=OTEL_EXPORTER_OTLP_INSECURE=true
+Environment=OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4317
+Environment=OTEL_SERVICE_NAME=open-webui
+Environment=GLOBAL_LOG_LEVEL=DEBUG
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

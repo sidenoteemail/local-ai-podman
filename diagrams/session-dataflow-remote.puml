@@ -1,0 +1,69 @@
+@startuml session-dataflow-remote
+title Session dataflow — REMOTE LLM profile\nLLM inference leaves the machine · EMBEDDER stays local (vector-dimension safety)
+
+' Payload tags: (I) inference  (K) knowledge  (V) version control  (A) approval
+skinparam componentStyle rectangle
+skinparam wrapWidth 195
+skinparam ArrowFontSize 10
+left to right direction
+
+actor "Developer" as dev
+
+package "Your machine" #EEF3FB {
+  component "Terminal / VS Code" as ui #FFFFFF
+
+  package "devcontainer (OpenCode)" #EEF3FB {
+    component "OpenCode"   as agent #E8F0FE
+    component "session.sh" as glue  #E8F0FE
+    database  "repo (+ AGENTS.md)" as code #F1F3F4
+  }
+  package "podman stack" #EEF6EE {
+    component "Ollama :11435\n(EMBEDDINGS ONLY)" as ollama #FEF7E0
+    component "graphiti-rest :8002"              as grest  #E6F4EA
+    database  "FalkorDB"                         as falkor #E6F4EA
+  }
+  component "Git Forge (assumed)" as forge #FCE8E6
+  component "egress firewall\n(must ALLOW openai.com\nfor grest + devcontainer)" as egress #FDECEA
+}
+
+package "Internet — DATA LEAVES THE MACHINE" #FDECEA {
+  component "OpenAI API\n(api.openai.com)" as openai #FDECEA
+}
+
+dev -> ui    : (V) task / (A) approvals
+dev -> forge : (V) review + merge
+ui -> agent  : terminal
+
+agent -> code   : (V) read/write, run tests
+agent -> forge  : (V) push + MR
+
+glue -> grest : (K) search / ingest
+glue -> code  : (K) inject facts -> AGENTS.md
+
+' LLM inference crosses the boundary via the firewall
+agent -> egress  : (I) chat/completions\n+ code context
+grest -> egress  : (I) extraction\n+ episode text
+egress -> openai : **LEAVES MACHINE**
+
+' embeddings + graph stay local
+grest -> ollama : (I) embeddings ONLY\n(stays local)
+grest -> falkor : (K) vectors + graph
+
+note bottom of openai
+  LEAVES the machine: prompts, code context,
+  episode/summary text (to OpenAI).
+  STAYS local: embeddings, vectors, graph, repo, git.
+  Embedder pinned to Ollama so stored 768-dim vectors
+  stay comparable — do NOT send embeddings remote.
+end note
+
+legend right
+  (I) inference  (K) knowledge  (V) version control  (A) approval
+  --
+  REMOTE profile: quadlet.env.remote / .env.remote.
+  OPENAI_BASE_URL -> https://api.openai.com/v1 (real key).
+  EMBEDDER_BASE_URL stays http://ollama:11434/v1.
+  Egress firewall MUST allow the crossing edges.
+endlegend
+
+@enduml

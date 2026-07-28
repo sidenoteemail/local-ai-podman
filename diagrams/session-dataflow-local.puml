@@ -1,0 +1,56 @@
+@startuml session-dataflow-local
+title Session dataflow — LOCAL LLM profile\nNothing leaves the machine · air-gap capable · LLM + embedder both on local Ollama
+
+' Payload tags: (I) inference  (K) knowledge  (V) version control  (A) approval
+skinparam componentStyle rectangle
+skinparam wrapWidth 195
+skinparam ArrowFontSize 10
+left to right direction
+
+actor "Developer" as dev
+
+package "Your machine — data stays local (egress firewall can stay fully closed)" #EEF6EE {
+  component "Terminal / VS Code" as ui #FFFFFF
+
+  package "devcontainer (OpenCode)" #EEF3FB {
+    component "OpenCode"   as agent #E8F0FE
+    component "session.sh" as glue  #E8F0FE
+    database  "repo (+ AGENTS.md)" as code #F1F3F4
+  }
+  package "podman stack" #EEF6EE {
+    component "Ollama :11435\n(LLM + embeddings)" as ollama #FEF7E0
+    component "graphiti-rest :8002"               as grest  #E6F4EA
+    database  "FalkorDB"                          as falkor #E6F4EA
+  }
+  component "Git Forge (assumed)" as forge #FCE8E6
+}
+
+dev -> ui    : (V) task / (A) approvals
+dev -> forge : (V) review + merge
+ui -> agent  : terminal
+
+agent -> code   : (V) read/write, run tests
+agent -> forge  : (V) push + MR
+agent -> ollama : (I) chat/completions\nimplement · revise · summarize
+
+glue -> grest : (K) search / ingest
+glue -> code  : (K) inject facts -> AGENTS.md
+
+grest -> ollama : (I) extract + embed
+grest -> falkor : (K) vectors + graph
+
+note bottom of ollama
+  LLM prompts, code context, episode text,
+  embeddings, vectors — ALL stay on the machine.
+  Ollama serves both extraction and embeddings.
+end note
+
+legend right
+  (I) inference  (K) knowledge  (V) version control  (A) approval
+  --
+  LOCAL profile: quadlet.env.local / .env.local.
+  OPENAI_BASE_URL -> http://ollama:11434/v1.
+  Egress firewall may stay fully closed.
+endlegend
+
+@enduml

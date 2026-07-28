@@ -1,0 +1,49 @@
+digraph session_local {
+  rankdir=LR; bgcolor="white"; fontname="Helvetica";
+  labelloc="t"; fontsize=16;
+  label=<<b>Session dataflow — LOCAL LLM profile</b><br/><font point-size="11">Nothing leaves the machine. Air-gap capable. Embedder + LLM both on local Ollama.</font>>;
+  node [fontname="Helvetica", fontsize=10]; edge [fontname="Helvetica", fontsize=8, color="#5f6368", fontcolor="#3c4043"];
+  nodesep=0.4; ranksep=1.0;
+
+  dev [label="Developer", shape=box, style="rounded,filled", fillcolor="#ffffff", color="#202124", penwidth=1.4];
+
+  subgraph cluster_machine {
+    label="Your machine — data stays local (egress firewall can stay fully closed)";
+    style="rounded,bold"; color="#54A24B"; fontsize=12; fontcolor="#2E7D32";
+
+    ui [label="Terminal / VS Code", shape=box, style="rounded,filled", fillcolor="#FFFFFF", color="#5f6368"];
+
+    subgraph cluster_devc {
+      label="devcontainer (OpenCode)";
+      style="rounded,dashed"; color="#4C78A8"; fontsize=10; fontcolor="#4C78A8";
+      agent [label="OpenCode", shape=box, style="rounded,filled", fillcolor="#E8F0FE", color="#4C78A8"];
+      glue  [label="session.sh", shape=box, style="rounded,filled", fillcolor="#E8F0FE", color="#4C78A8"];
+      code  [label="repo (+ AGENTS.md)", shape=cylinder, style="filled", fillcolor="#F1F3F4", color="#9aa0a6"];
+    }
+    subgraph cluster_stack {
+      label="podman stack";
+      style="rounded,dashed"; color="#54A24B"; fontsize=10; fontcolor="#54A24B";
+      ollama [label="Ollama :11435\n(LLM + embeddings)", shape=box, style="rounded,filled", fillcolor="#FEF7E0", color="#EECA3B"];
+      grest  [label="graphiti-rest :8002", shape=box, style="rounded,filled", fillcolor="#E6F4EA", color="#54A24B"];
+      falkor [label="FalkorDB", shape=cylinder, style="filled", fillcolor="#E6F4EA", color="#54A24B"];
+    }
+    forge [label="Git Forge\n(assumed)", shape=box, style="rounded,filled", fillcolor="#FCE8E6", color="#E45756"];
+  }
+
+  dev -> ui    [label="(V) task / (A) approvals"];
+  dev -> forge [label="(V) review + merge"];
+  ui -> agent  [label="terminal"];
+
+  agent -> code   [label="(V) read/write, run tests"];
+  agent -> forge  [label="(V) push + MR"];
+  agent -> ollama [label="(I) chat/completions\nimplement·revise·summarize", color="#EECA3B", penwidth=1.4];
+
+  glue -> grest [label="(K) search / ingest", color="#54A24B", penwidth=1.3];
+  glue -> code  [label="(K) inject facts -> AGENTS.md", color="#54A24B"];
+
+  grest -> ollama [label="(I) extract + embed", color="#EECA3B", penwidth=1.3];
+  grest -> falkor [label="(K) vectors + graph", color="#54A24B", penwidth=1.3];
+
+  note_local [label="LLM prompts, code context, episode text,\nembeddings, vectors — ALL stay on the machine.\nOllama serves both extraction and embeddings.", shape=note, style=filled, fillcolor="#E8F5E9", color="#54A24B", fontsize=9];
+  note_local -> ollama [style=dashed, arrowhead=none, color="#54A24B"];
+}

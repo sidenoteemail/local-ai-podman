@@ -1,0 +1,76 @@
+digraph podman_arch {
+  rankdir=LR;
+  bgcolor="white";
+  fontname="Helvetica";
+  labelloc="t"; fontsize=16;
+  label=<<b>Podman-native (Quadlet) deployment — local-ai stack</b><br/><font point-size="11">rootless · systemd --user · GPU via CDI · ports bound to 127.0.0.1</font>>;
+  node [fontname="Helvetica", fontsize=10];
+  edge [fontname="Helvetica", fontsize=8, color="#5f6368", fontcolor="#3c4043"];
+  nodesep=0.4; ranksep=1.0;
+  compound=true;
+
+  dev [label="Developer\n(browser / curl)", shape=box, style="rounded,filled", fillcolor="#ffffff", color="#202124", penwidth=1.4];
+  gpu [label="NVIDIA GPU\n(hardware)", shape=box, style="filled", fillcolor="#F1F3F4", color="#9aa0a6"];
+
+  // ---- Host management plane (rootless user) ----
+  subgraph cluster_mgmt {
+    label="Host — rootless user context";
+    style="rounded,dashed"; color="#7E57C2"; fontsize=11; fontcolor="#7E57C2";
+    systemd [label="systemd --user\n(supervisor)", shape=box, style="rounded,filled", fillcolor="#EDE7F6", color="#7E57C2"];
+    quadlet [label="Quadlet generator\n~/.config/containers/systemd/*.container", shape=note, style="filled", fillcolor="#F3E5F5", color="#7E57C2", fontsize=8];
+    cdi     [label="CDI spec\n/etc/cdi/nvidia.yaml", shape=note, style="filled", fillcolor="#FFF8E1", color="#EECA3B", fontsize=8];
+    toggle  [label="quadlet.env\n(LLM toggle:\nlocal | remote)", shape=note, style="filled", fillcolor="#E8F5E9", color="#54A24B", fontsize=8];
+  }
+
+  // ---- The podman network + containers ----
+  subgraph cluster_net {
+    label="podman network: local-ai  (netavark, 172.28.0.0/16)  —  *.service units";
+    style="rounded,dashed"; color="#4C78A8"; fontsize=11; fontcolor="#4C78A8";
+    ollama [label="ollama :11435\n(GPU)", shape=box, style="rounded,filled", fillcolor="#FEF7E0", color="#EECA3B"];
+    webui  [label="open-webui :3080", shape=box, style="rounded,filled", fillcolor="#E8F0FE", color="#4C78A8"];
+    falkor [label="falkordb :6379/:3000", shape=cylinder, style="filled", fillcolor="#E6F4EA", color="#54A24B"];
+    gmcp   [label="graphiti-mcp :8000", shape=box, style="rounded,filled", fillcolor="#E6F4EA", color="#54A24B"];
+    grest  [label="graphiti-rest :8002", shape=box, style="rounded,filled", fillcolor="#E6F4EA", color="#54A24B"];
+    mcpo   [label="mcpo :8001", shape=box, style="rounded,filled", fillcolor="#FCE8E6", color="#E45756"];
+    otel   [label="otel-lgtm\n:3001/:4317/:4318", shape=box, style="rounded,filled", fillcolor="#E3F2FD", color="#4C78A8"];
+  }
+
+  // ---- Separate devcontainer ----
+  subgraph cluster_devc {
+    label="devcontainer (OpenCode) — rootless keep-id, repo-only";
+    style="rounded,bold"; color="#54A24B"; fontsize=10; fontcolor="#54A24B";
+    agent [label="OpenCode\n+ session.sh", shape=box, style="rounded,filled", fillcolor="#E8F0FE", color="#4C78A8"];
+  }
+
+  // management edges (dashed purple)
+  systemd -> ollama [lhead=cluster_net, style=dashed, color="#7E57C2", label="generates + supervises\nall units", fontcolor="#7E57C2"];
+  quadlet -> systemd [style=dashed, color="#7E57C2", label="daemon-reload"];
+  cdi -> ollama [style=dashed, color="#EECA3B", label="GPU (CDI)"];
+  gpu -> cdi [style=dashed, color="#EECA3B"];
+  toggle -> gmcp [style=dashed, color="#54A24B", label="LLM endpoint"];
+  toggle -> grest [style=dashed, color="#54A24B"];
+
+  // runtime data edges
+  webui -> ollama [label="chat"];
+  gmcp -> ollama [label="extract+embed"];
+  grest -> ollama [label="extract+embed"];
+  gmcp -> falkor [label="graph"];
+  grest -> falkor [label="graph"];
+  webui -> mcpo [label="tools"];
+  mcpo -> gmcp [label="MCP"];
+  webui -> otel [label="OTLP 4317", color="#4C78A8"];
+  gmcp -> otel [label="OTLP 4318", color="#4C78A8"];
+
+  // developer to localhost ports
+  dev -> webui  [label="3080", color="#202124"];
+  dev -> otel   [label="3001 Grafana", color="#202124"];
+  dev -> falkor [label="3000 UI", color="#202124"];
+  dev -> grest  [label="8002 REST", color="#202124"];
+
+  // devcontainer reaches in via host-gateway
+  agent -> ollama [label="host.containers.internal:11435", color="#54A24B", style=bold];
+  agent -> grest  [label=":8002", color="#54A24B", style=bold];
+
+  note_ollama [label="Ollama emits no telemetry\n(client spans only).", shape=note, style=filled, fillcolor="#FFF8E1", color="#EECA3B", fontsize=8];
+  note_ollama -> ollama [style=dashed, arrowhead=none, color="#EECA3B"];
+}

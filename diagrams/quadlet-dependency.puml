@@ -1,0 +1,57 @@
+@startuml quadlet-dependency
+title Quadlet unit start-ordering (systemd --user)\nRequires= (hard, solid) + After= (ordering) · boot via WantedBy=default.target + linger
+
+' ============================================================
+' Solid (-->)  = Requires= + After=  (hard dependency, ordered)
+' Dashed (..>) = network dependency Quadlet adds automatically
+' ============================================================
+
+skinparam componentStyle rectangle
+skinparam wrapWidth 200
+skinparam ArrowFontSize 10
+top to bottom direction
+
+component "local-ai.network\n(netavark, 172.28.0.0/16)" as net #EDE7F6
+
+component "ollama.service\n(GPU via CDI)" as ollama #FEF7E0
+database  "falkordb.service"              as falkor #E6F4EA
+component "otel-lgtm.service"              as otel   #E3F2FD
+component "open-webui.service"            as webui  #E8F0FE
+component "graphiti-mcp.service"          as gmcp   #E6F4EA
+component "graphiti-rest.service"         as grest  #E6F4EA
+component "mcpo.service"                   as mcpo   #FCE8E6
+
+' ---- network dependency (auto, dashed) ----
+net ..> ollama : auto
+net ..> falkor
+net ..> otel
+net ..> webui
+net ..> gmcp
+net ..> grest
+net ..> mcpo
+
+' ---- explicit Requires= + After= (solid) ----
+ollama --> webui : Requires + After
+ollama --> gmcp  : Requires + After
+falkor --> gmcp  : Requires + After
+ollama --> grest : Requires + After
+falkor --> grest : Requires + After
+gmcp   --> mcpo  : Requires + After
+
+note bottom of otel
+  No hard dependents — clients tolerate
+  it being absent, so a telemetry outage
+  can't cascade into the data path.
+end note
+
+legend right
+  Solid  (-->) = Requires= + After=  (hard dep, ordered)
+  Dashed (..>) = network dep Quadlet adds automatically
+  --
+  Boot sequence reads top-down:
+  network -> (ollama, falkordb, otel) -> graphiti-* -> mcpo.
+  No `systemctl enable`; [Install] WantedBy=default.target
+  + `loginctl enable-linger` start the graph on boot.
+endlegend
+
+@enduml

@@ -1,0 +1,17 @@
+# local-ai.network — Quadlet network unit
+# Installed to ~/.config/containers/systemd/ (rootless).
+# Referenced by containers as:  Network=local-ai.network
+[Unit]
+Description=local-ai core network
+
+[Network]
+NetworkName=local-ai
+Driver=bridge
+Subnet=172.28.0.0/16
+Gateway=172.28.0.1
+# FIREWALL CAVEAT (unchanged from compose): rootless Podman uses netavark +
+# pasta/slirp4netns, not the docker0 bridge or DOCKER-USER chain. Re-verify
+# egress.sh against this subnet — the rules almost certainly need rewriting.
+
+[Install]
+WantedBy=default.target

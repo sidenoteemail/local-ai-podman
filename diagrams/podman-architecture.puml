@@ -1,0 +1,86 @@
+@startuml podman-architecture
+title Podman-native (Quadlet) deployment — local-ai stack\nrootless · systemd --user · GPU via CDI · ports bound to 127.0.0.1
+
+' ============================================================
+' Dashed (..>) = management / config.   Solid (-->) = runtime data.
+' ============================================================
+
+skinparam componentStyle rectangle
+skinparam wrapWidth 200
+skinparam maxMessageSize 200
+skinparam ArrowFontSize 10
+left to right direction
+
+actor "Developer\n(browser / curl)" as dev
+node  "NVIDIA GPU\n(hardware)" as gpu #F1F3F4
+
+package "Host — rootless user context" #F6F2FB {
+  component "systemd --user\n(supervisor)"                                as systemd #EDE7F6
+  component "Quadlet generator\n~/.config/containers/systemd/*.container" as quadlet #F3E5F5
+  component "CDI spec\n/etc/cdi/nvidia.yaml"                              as cdi     #FFF8E1
+  component "quadlet.env\n(LLM toggle: local | remote)"                   as toggle  #E8F5E9
+}
+
+package "podman network: local-ai  (netavark, 172.28.0.0/16) — *.service units" #F3F7FB {
+  component "ollama :11435\n(GPU)"          as ollama #FEF7E0
+  component "open-webui :3080"              as webui  #E8F0FE
+  database  "falkordb :6379 / :3000"        as falkor #E6F4EA
+  component "graphiti-mcp :8000"            as gmcp   #E6F4EA
+  component "graphiti-rest :8002"           as grest  #E6F4EA
+  component "mcpo :8001"                    as mcpo   #FCE8E6
+  component "otel-lgtm\n:3001 / :4317 / :4318" as otel #E3F2FD
+}
+
+package "devcontainer (OpenCode) — rootless keep-id, repo-only" #EEF6EE {
+  component "OpenCode\n+ session.sh" as agent #E8F0FE
+}
+
+' ---- management / config (dashed) ----
+quadlet ..> systemd : daemon-reload
+systemd ..> ollama  : generates + supervises\nall *.service units
+gpu     ..> cdi
+cdi     ..> ollama  : GPU (CDI)
+toggle  ..> gmcp    : LLM endpoint
+toggle  ..> grest
+
+' ---- runtime data (solid) ----
+webui -> ollama : chat
+gmcp  -> ollama : extract + embed
+grest -> ollama : extract + embed
+gmcp  -> falkor : graph
+grest -> falkor : graph
+webui -> mcpo   : tools
+mcpo  -> gmcp   : MCP
+webui -> otel   : OTLP 4317
+gmcp  -> otel   : OTLP 4318
+
+' ---- developer -> localhost ports ----
+dev -> webui  : 3080
+dev -> otel   : 3001 Grafana
+dev -> falkor : 3000 UI
+dev -> grest  : 8002 REST
+
+' ---- devcontainer reaches in via host-gateway ----
+agent -> ollama : host.containers.internal:11435
+agent -> grest  : :8002
+
+note bottom of ollama
+  Single shared inference node: chat + extraction
+  + embedding. Only container touching the GPU;
+  everything else is pure HTTP.
+  Emits no telemetry (client spans only).
+end note
+
+legend right
+  Dashed (..>) = management / config
+  Solid  (-->) = runtime data
+  --
+  systemd --user supervises all units (Quadlet-generated).
+  No `systemctl enable` — [Install] WantedBy=default.target
+  + `loginctl enable-linger` brings the stack up on boot.
+  --
+  The devcontainer is NOT a managed service — it's a
+  VS Code / CLI sandbox, launched separately.
+endlegend
+
+@enduml

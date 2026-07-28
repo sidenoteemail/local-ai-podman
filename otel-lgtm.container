@@ -1,0 +1,19 @@
+# otel-lgtm.container — Grafana/Loki/Tempo/Mimir + OTel collector
+[Unit]
+Description=OTel LGTM observability stack
+
+[Container]
+Image=docker.io/grafana/otel-lgtm:latest
+ContainerName=otel-lgtm
+Network=local-ai.network
+PublishPort=127.0.0.1:3001:3000
+PublishPort=127.0.0.1:4317:4317
+PublishPort=127.0.0.1:4318:4318
+
+Volume=%h/local-ai/docker/volumes/lgtm:/data:Z
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  "//": "Place at repo root (committed) or ~/.config/opencode/opencode.json.",
+
+  "default_agent": "plan",
+
+  "permission": {
+    "edit": "ask",
+    "bash": "ask"
+  },
+
+  "provider": {
+    "ollama": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Ollama (local)",
+      "options": {
+        "//": "Local Ollama via host-gateway. Must include /v1.",
+        "baseURL": "{env:OLLAMA_HOST_URL}/v1"
+      },
+      "models": {
+        "qwen2.5-coder:14b-64k": { "name": "Qwen2.5 Coder 14B (64k ctx)" },
+        "qwen3:8b-64k": { "name": "Qwen3 8B (64k ctx)" }
+      }
+    },
+
+    "openai": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "OpenAI (remote)",
+      "options": {
+        "//": "Remote OpenAI-compatible endpoint. Key comes from the env so no secret is committed. Change baseURL for OpenRouter/Together/etc.",
+        "baseURL": "https://api.openai.com/v1",
+        "apiKey": "{env:OPENCODE_API_KEY}"
+      },
+      "models": {
+        "gpt-4o": { "name": "GPT-4o (remote)" },
+        "gpt-4o-mini": { "name": "GPT-4o mini (remote)" }
+      }
+    }
+  }
+}

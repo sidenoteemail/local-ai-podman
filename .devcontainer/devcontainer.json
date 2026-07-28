@@ -1,0 +1,106 @@
+// .devcontainer/devcontainer.json  — PODMAN (rootless) variant
+//
+// To use this instead of the Docker version, either rename it to
+// devcontainer.json, or keep both and point VS Code at this one.
+//
+// PREREQUISITE — tell VS Code to drive Podman (User settings.json):
+//     "dev.containers.dockerPath": "podman",
+//     "dev.containers.dockerComposePath": "podman-compose",
+//     "dev.containers.mountWaylandSocket": false
+// The last one avoids a rootless Wayland-socket mount error on Linux.
+//
+// WHAT DIFFERS FROM THE DOCKER devcontainer.json:
+//   1. host.docker.internal  ->  host.containers.internal (Podman's name)
+//   2. runArgs adds --userns=keep-id so bind mounts are owned by YOU, not root
+//   3. containerUser + updateRemoteUserUID pin the vscode user to your UID
+//   4. HOME is set explicitly (rootless userns can otherwise mis-resolve it)
+//   5. the onCreateCommand chown is DROPPED — keep-id already maps ownership
+//      correctly, and `sudo chown` across a userns often fails anyway
+{
+  "name": "local-ai coding agent (OpenCode, Podman)",
+
+  "build": {
+    "dockerfile": "Dockerfile",
+    "args": {
+      "NODE_VERSION": "22"
+    }
+  },
+
+  // ---------------------------------------------------------------
+  // NETWORK + rootless UID mapping
+  // ---------------------------------------------------------------
+  // OPTION A (default): host-gateway. Podman resolves the host as
+  // host.containers.internal. Keeps internet so npm/pip work.
+  "runArgs": [
+    "--userns=keep-id:uid=1000,gid=1000",
+    "--add-host=host.containers.internal:host-gateway"
+  ],
+  //
+  // OPTION B (stricter): join the stack network and address by name.
+  //   "runArgs": [
+  //     "--userns=keep-id:uid=1000,gid=1000",
+  //     "--network=local-ai_core"
+  //   ],
+  // Then set OLLAMA_HOST_URL=http://ollama:11434 and
+  // GRAPHITI_URL=http://graphiti-rest:8000 below. Under rootless Podman the
+  // network name may be prefixed (e.g. systemd-local-ai_core or just
+  // local-ai_core) — confirm with `podman network ls`.
+
+  "containerUser": "vscode",
+  "updateRemoteUserUID": true,
+  "remoteUser": "vscode",
+
+  "containerEnv": {
+    // rootless userns can mis-resolve HOME — pin it.
+    "HOME": "/home/vscode",
+
+    // --- Ollama. NOTE the Podman hostname. Port 11435 = host-side mapping. ---
+    "OLLAMA_HOST_URL": "http://host.containers.internal:11435",
+
+    // --- Graphiti REST (the no-MCP knowledge path) ---
+    "GRAPHITI_URL": "http://host.containers.internal:8002",
+    "GRAPHITI_GROUP_ID": "${localWorkspaceFolderBasename}",
+
+    // LLM toggle: OpenCode picks provider/model from these. For the remote
+    // profile, export OPENCODE_API_KEY on the host before launching VS Code
+    // (or set it in your shell) so the real key flows in without being
+    // committed. Local profile: any non-empty value works.
+    "OPENCODE_API_KEY": "${localEnv:OPENCODE_API_KEY:ollama}",
+    "OPENCODE_MODEL": "${localEnv:OPENCODE_MODEL:ollama/qwen2.5-coder:14b-64k}",
+
+    "DO_NOT_TRACK": "1",
+    "SCARF_NO_ANALYTICS": "true"
+  },
+
+  // Named volumes. Under rootless keep-id these are owned by the mapped user,
+  // so no chown step is needed. On SELinux hosts Podman relabels named volumes
+  // automatically (unlike bind mounts), so no :Z needed here either.
+  "mounts": [
+    "source=agent-npm-cache,target=/home/vscode/.npm,type=volume",
+    "source=opencode-config,target=/home/vscode/.config/opencode,type=volume",
+    "source=opencode-share,target=/home/vscode/.local/share/opencode,type=volume"
+  ],
+
+  // DELIBERATELY ABSENT: no docker.sock / podman.sock mount. (Under Podman a
+  // mounted socket is less catastrophic than Docker's root socket, but it
+  // still breaks the repo-only isolation, so we skip it.)
+
+  // NOTE: no onCreateCommand chown here — keep-id makes it unnecessary and it
+  // tends to fail across the user namespace. If you DO hit a permission error
+  // on a mount, the fix is a :Z/:z label or a keep-id tweak, not chown.
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "dbaeumer.vscode-eslint"
+      ],
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash",
+        "git.autofetch": false
+      }
+    }
+  },
+
+  "postCreateCommand": "bash .devcontainer/post-create.sh"
+}

@@ -1,0 +1,26 @@
+# graphiti-rest.container — Graphiti REST API (no MCP)
+[Unit]
+Description=Graphiti REST API
+After=falkordb.service ollama.service
+Requires=falkordb.service ollama.service
+
+[Container]
+Image=docker.io/zepai/graphiti:latest
+ContainerName=graphiti-rest
+Network=local-ai.network
+PublishPort=127.0.0.1:8002:8000
+
+# Same toggle file — LLM swaps, embedder stays local (dimension safety).
+EnvironmentFile=%h/local-ai/quadlet.env
+
+Environment=FALKORDB_URI=falkor://falkordb:6379
+# Neo4j fallback: add a neo4j.container + these if FalkorDB validation fails.
+# Environment=NEO4J_URI=bolt://neo4j:7687
+# Environment=NEO4J_USER=neo4j
+# Environment=NEO4J_PASSWORD=graphiti-local
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

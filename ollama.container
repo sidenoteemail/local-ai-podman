@@ -1,0 +1,29 @@
+# ollama.container — inference engine, GPU via CDI
+[Unit]
+Description=Ollama inference server (GPU)
+
+[Container]
+Image=docker.io/ollama/ollama:latest
+ContainerName=ollama
+Network=local-ai.network
+PublishPort=127.0.0.1:11435:11434
+
+# --- GPU passthrough via CDI (replaces Docker deploy block) ---
+# Requires: sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+AddDevice=nvidia.com/gpu=all
+SecurityLabelDisable=true
+
+Volume=%h/local-ai/docker/volumes/ollama:/root/.ollama:Z
+
+Environment=OLLAMA_KEEP_ALIVE=1h
+Environment=OLLAMA_FLASH_ATTENTION=1
+Environment=OLLAMA_KV_CACHE_TYPE=q8_0
+Environment=OLLAMA_NUM_PARALLEL=2
+
+[Service]
+Restart=always
+# GPU/driver init can be slow on first pull; give it room.
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,31 @@
+# graphiti-mcp.container — Graphiti MCP memory server
+[Unit]
+Description=Graphiti MCP server
+After=falkordb.service ollama.service
+Requires=falkordb.service ollama.service
+
+[Container]
+Image=docker.io/zepai/knowledge-graph-mcp:latest
+ContainerName=graphiti-mcp
+Network=local-ai.network
+PublishPort=127.0.0.1:8000:8000
+
+Volume=%h/local-ai/config/graphiti/config.yaml:/app/mcp/config/config.yaml:ro,Z
+
+# LLM endpoint from the active toggle file (see quadlet.env.local/.remote).
+# EnvironmentFile injects OPENAI_BASE_URL / OPENAI_API_KEY / MODEL_NAME /
+# EMBEDDER_* directly — no ${..} substitution needed (that's the compose way).
+EnvironmentFile=%h/local-ai/quadlet.env
+
+Environment=FALKORDB_URI=redis://falkordb:6379
+Environment=GRAPHITI_TELEMETRY_ENABLED=false
+Environment=SEMAPHORE_LIMIT=4
+Environment=OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318
+Environment=OTEL_SERVICE_NAME=graphiti-mcp
+Environment=OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION=explicit_bucket_histogram
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

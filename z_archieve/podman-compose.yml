@@ -1,0 +1,212 @@
+name: local-ai
+
+# ==================================================================
+# PODMAN-flavored stack. Run with:
+#     podman-compose -f podman-compose.yml up -d
+# (or `podman compose -f podman-compose.yml up -d` if you use the
+#  docker-compose-compatible provider.)
+#
+# WHAT DIFFERS FROM THE DOCKER VERSION (all consequences of Podman
+# being rootless + daemonless):
+#   1. GPU:   `deploy.resources...devices` is a Docker/Swarm construct
+#             Podman ignores. GPU is requested via CDI instead — see the
+#             ollama service and HOST SETUP below.
+#   2. Mounts: every bind mount gets a `:Z` suffix for SELinux relabeling
+#             (Fedora/RHEL). On a non-SELinux host `:Z` is harmless.
+#   3. Ports: all bindings are high (>1024), so rootless Podman can bind
+#             them without extra config. No change needed.
+#   4. Firewall: rootless Podman uses netavark/pasta, NOT the docker0
+#             bridge or DOCKER-USER iptables chain. Your egress.sh rules
+#             targeting 172.28.0.0/16 MUST be re-verified — see note by
+#             the network block.
+#
+# ---- HOST SETUP (run once, before `up`) --------------------------
+#   # 1. Generate the CDI spec so Podman can see the GPU:
+#   sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+#   nvidia-ctk cdi list          # expect: nvidia.com/gpu=all (and per-GPU)
+#
+#   # 2. Rootless GPU needs the spec readable by your user (it is, at
+#   #    /etc/cdi). If you keep a user-space spec instead:
+#   #      mkdir -p ~/.config/cdi
+#   #      nvidia-ctk cdi generate --output=$HOME/.config/cdi/nvidia.yaml
+#   #
+#   # 3. REGENERATE the CDI spec after ANY NVIDIA driver update, or GPU
+#   #    containers will fail to start. (Docker didn't have this failure
+#   #    mode; it's the main GPU-side cost of going rootless.)
+# ==================================================================
+
+networks:
+  core:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16   # fixed so firewall rules are stable
+    # FIREWALL CAVEAT: under rootless Podman this subnet is managed by
+    # netavark, and container egress is NATed via pasta/slirp4netns rather
+    # than the Docker bridge. Re-test egress.sh here — DOCKER-USER does not
+    # exist in Podman; you'll likely target the netavark interface or use
+    # `podman network` policies instead.
+
+volumes:
+  ollama:
+  open-webui:
+  falkordb:
+  lgtm:
+
+services:
+
+  # ---------- Inference engine (GPU via CDI) ----------
+  ollama:
+    image: docker.io/ollama/ollama:latest      # Podman wants fully-qualified names
+    container_name: ollama
+    restart: unless-stopped
+    networks: [core]
+    ports:
+      - "127.0.0.1:11435:11434"
+    # CDI GPU passthrough — replaces the Docker `deploy` block entirely.
+    devices:
+      - nvidia.com/gpu=all
+    security_opt:
+      - label=disable                          # required for GPU dev nodes under SELinux
+    volumes:
+      - ./docker/volumes/ollama:/root/.ollama:Z
+    environment:
+      - OLLAMA_KEEP_ALIVE=1h
+      - OLLAMA_FLASH_ATTENTION=1
+      - OLLAMA_KV_CACHE_TYPE=q8_0     # halves KV-cache VRAM, negligible quality loss
+      - OLLAMA_NUM_PARALLEL=2
+      # NOTE: Ollama has no native OTel export (see ollama/ollama#9254);
+      # traces come from clients (Open WebUI / Graphiti), not from here.
+
+  # ---------- Chat workspace UI ----------
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    restart: unless-stopped
+    networks: [core]
+    ports:
+      - "127.0.0.1:3080:8080"
+    volumes:
+      - ./docker/volumes/open-webui-data:/app/backend/data:Z
+    environment:
+      # container-to-container DNS works the same in Podman networks,
+      # so ollama:11434 is unchanged.
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - ENABLE_OPENAI_API=false
+      - SCARF_NO_ANALYTICS=true
+      - DO_NOT_TRACK=true
+      - ANONYMIZED_TELEMETRY=false
+      - ENABLE_RAG_WEB_SEARCH=false
+      - ENABLE_OTEL=true
+      - ENABLE_OTEL_TRACES=true
+      - ENABLE_OTEL_METRICS=true
+      - ENABLE_OTEL_LOGS=true
+      - OTEL_EXPORTER_OTLP_INSECURE=true
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4317
+      - OTEL_SERVICE_NAME=open-webui
+      - GLOBAL_LOG_LEVEL=DEBUG
+    depends_on: [ollama]
+
+  # ---------- Graph database for Graphiti ----------
+  falkordb:
+    image: docker.io/falkordb/falkordb:latest
+    container_name: falkordb
+    restart: unless-stopped
+    networks: [core]
+    ports:
+      - "127.0.0.1:6379:6379"   # DB
+      - "127.0.0.1:3000:3000"   # FalkorDB browser UI
+    volumes:
+      - ./docker/volumes/falkordb:/data:Z
+
+  # ---------- Graphiti MCP memory server (knowledge graph) ----------
+  graphiti-mcp:
+    image: docker.io/zepai/knowledge-graph-mcp:latest
+    container_name: graphiti-mcp
+    restart: unless-stopped
+    networks: [core]
+    ports:
+      - "127.0.0.1:8000:8000"   # MCP endpoint: http://localhost:8000/mcp/
+    volumes:
+      # :ro,Z — read-only AND SELinux-relabeled. Order doesn't matter.
+      - ./config/graphiti/config.yaml:/app/mcp/config/config.yaml:ro,Z
+    environment:
+      - OPENAI_API_KEY=ollama
+      - OPENAI_BASE_URL=http://ollama:11434/v1
+      - FALKORDB_URI=redis://falkordb:6379
+      - GRAPHITI_TELEMETRY_ENABLED=false
+      - SEMAPHORE_LIMIT=4
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318
+      - OTEL_SERVICE_NAME=graphiti-mcp
+      - OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION=explicit_bucket_histogram
+    depends_on: [falkordb, ollama]
+
+  # ---------- Graphiti REST API (plain HTTP, no MCP) ----------
+  graphiti-rest:
+    image: docker.io/zepai/graphiti:latest
+    container_name: graphiti-rest
+    restart: unless-stopped
+    networks: [core]
+    ports:
+      - "127.0.0.1:8002:8000"
+    environment:
+      - OPENAI_API_KEY=ollama
+      - OPENAI_BASE_URL=http://ollama:11434/v1
+      - MODEL_NAME=qwen3:14b
+      - FALKORDB_URI=falkor://falkordb:6379
+      # Neo4j fallback (uncomment service + these if FalkorDB validation fails):
+      # - NEO4J_URI=bolt://neo4j:7687
+      # - NEO4J_USER=neo4j
+      # - NEO4J_PASSWORD=graphiti-local
+      # - NEO4J_PORT=7687
+    depends_on: [falkordb, ollama]
+
+  # neo4j:
+  #   image: docker.io/library/neo4j:5
+  #   container_name: neo4j
+  #   restart: unless-stopped
+  #   networks: [core]
+  #   ports:
+  #     - "127.0.0.1:7474:7474"
+  #     - "127.0.0.1:7687:7687"
+  #   environment:
+  #     - NEO4J_AUTH=neo4j/graphiti-local
+  #   volumes:
+  #     - ./docker/volumes/neo4j:/data:Z
+
+  # ---------- mcpo: MCP -> plain REST/OpenAPI bridge ----------
+  mcpo:
+    image: ghcr.io/open-webui/mcpo:main
+    container_name: mcpo
+    restart: unless-stopped
+    networks: [core]
+    ports:
+      - "127.0.0.1:8001:8001"
+    command: >
+      --port 8001
+      --api-key local-mcpo-key
+      --server-type streamablehttp
+      -- http://graphiti-mcp:8000/mcp/
+    depends_on: [graphiti-mcp]
+
+  # ---------- Observability: OTel collector + Grafana/Loki/Tempo/Mimir ----------
+  otel-lgtm:
+    image: docker.io/grafana/otel-lgtm:latest
+    container_name: otel-lgtm
+    restart: unless-stopped
+    networks: [core]
+    ports:
+      - "127.0.0.1:3001:3000"   # Grafana UI
+      - "127.0.0.1:4317:4317"   # OTLP gRPC
+      - "127.0.0.1:4318:4318"   # OTLP HTTP
+    volumes:
+      - ./docker/volumes/lgtm:/data:Z
+
+  # ---------- Optional: local metasearch (disabled by default) ----------
+  # searxng:
+  #   image: docker.io/searxng/searxng:latest
+  #   container_name: searxng
+  #   restart: unless-stopped
+  #   networks: [core]
+  #   ports:
+  #     - "127.0.0.1:8081:8080"

@@ -1,0 +1,61 @@
+digraph session_remote {
+  rankdir=LR; bgcolor="white"; fontname="Helvetica";
+  labelloc="t"; fontsize=16;
+  label=<<b>Session dataflow — REMOTE LLM profile</b><br/><font point-size="11">LLM inference leaves the machine; EMBEDDER stays local (vector-dimension safety).</font>>;
+  node [fontname="Helvetica", fontsize=10]; edge [fontname="Helvetica", fontsize=8, color="#5f6368", fontcolor="#3c4043"];
+  nodesep=0.4; ranksep=1.1;
+
+  dev [label="Developer", shape=box, style="rounded,filled", fillcolor="#ffffff", color="#202124", penwidth=1.4];
+
+  subgraph cluster_machine {
+    label="Your machine";
+    style="rounded,bold"; color="#4C78A8"; fontsize=12; fontcolor="#1A4E8A";
+
+    ui [label="Terminal / VS Code", shape=box, style="rounded,filled", fillcolor="#FFFFFF", color="#5f6368"];
+
+    subgraph cluster_devc {
+      label="devcontainer (OpenCode)";
+      style="rounded,dashed"; color="#4C78A8"; fontsize=10; fontcolor="#4C78A8";
+      agent [label="OpenCode", shape=box, style="rounded,filled", fillcolor="#E8F0FE", color="#4C78A8"];
+      glue  [label="session.sh", shape=box, style="rounded,filled", fillcolor="#E8F0FE", color="#4C78A8"];
+      code  [label="repo (+ AGENTS.md)", shape=cylinder, style="filled", fillcolor="#F1F3F4", color="#9aa0a6"];
+    }
+    subgraph cluster_stack {
+      label="podman stack";
+      style="rounded,dashed"; color="#54A24B"; fontsize=10; fontcolor="#54A24B";
+      ollama [label="Ollama :11435\n(EMBEDDINGS ONLY)", shape=box, style="rounded,filled", fillcolor="#FEF7E0", color="#EECA3B"];
+      grest  [label="graphiti-rest :8002", shape=box, style="rounded,filled", fillcolor="#E6F4EA", color="#54A24B"];
+      falkor [label="FalkorDB", shape=cylinder, style="filled", fillcolor="#E6F4EA", color="#54A24B"];
+    }
+    forge [label="Git Forge\n(assumed)", shape=box, style="rounded,filled", fillcolor="#FCE8E6", color="#E45756"];
+    egress [label="egress firewall\n(must ALLOW openai.com\nfor grest + devcontainer)", shape=octagon, style="filled", fillcolor="#FDECEA", color="#E45756", fontsize=8];
+  }
+
+  subgraph cluster_cloud {
+    label="Internet — DATA LEAVES THE MACHINE";
+    style="rounded,bold"; color="#E45756"; fontsize=12; fontcolor="#C5221F";
+    openai [label="OpenAI API\n(api.openai.com)", shape=box, style="rounded,filled", fillcolor="#FDECEA", color="#E45756"];
+  }
+
+  dev -> ui    [label="(V) task / (A) approvals"];
+  dev -> forge [label="(V) review + merge"];
+  ui -> agent  [label="terminal"];
+
+  agent -> code   [label="(V) read/write, run tests"];
+  agent -> forge  [label="(V) push + MR"];
+
+  glue -> grest [label="(K) search / ingest", color="#54A24B", penwidth=1.3];
+  glue -> code  [label="(K) inject facts -> AGENTS.md", color="#54A24B"];
+
+  # LLM inference crosses the boundary via the firewall
+  agent -> egress [label="(I) chat/completions\n+ code context", color="#E45756", penwidth=1.4];
+  grest -> egress [label="(I) extraction\n+ episode text", color="#E45756", penwidth=1.4];
+  egress -> openai [label="LEAVES MACHINE", color="#E45756", penwidth=1.4, fontcolor="#C5221F"];
+
+  # embeddings stay local
+  grest -> ollama [label="(I) embeddings ONLY\n(stays local)", color="#EECA3B", penwidth=1.4];
+  grest -> falkor [label="(K) vectors + graph", color="#54A24B", penwidth=1.3];
+
+  note_leaves [label="LEAVES the machine: prompts, code context,\nepisode/summary text (to OpenAI).\nSTAYS local: embeddings, vectors, graph, repo, git.\nEmbedder pinned to Ollama so stored 768-dim vectors\nstay comparable — do NOT send embeddings remote.", shape=note, style=filled, fillcolor="#FDECEA", color="#E45756", fontsize=9];
+  note_leaves -> openai [style=dashed, arrowhead=none, color="#E45756"];
+}

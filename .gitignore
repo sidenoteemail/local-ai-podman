@@ -1,0 +1,4 @@
+# Add these to your repo .gitignore so real secrets and the active profile
+# never get committed:
+.env
+.env.remote        # if you put a real key in it; keep .env.example instead
